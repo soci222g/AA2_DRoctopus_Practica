@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 University mechanics practice (AA2, "DR Octopus"): a Unity project with a controllable multi-joint robot arm on a movable base. The player rotates the arm's joints, drives the base around, grabs boxes and drops them onto matching platforms to win. All kinematics (forward kinematics, joint constraints, rotations, collision clearance) are implemented by hand on top of a custom math library instead of Unity's built-in math or physics.
 
-- Unity **6000.0.58f2** (Unity 6), Universal Render Pipeline 17.0.4, 2D feature set installed but the gameplay is 3D.
+- Unity **6000.4.9f1** (Unity 6.4), Universal Render Pipeline 17.4.0, 2D feature set installed but the gameplay is 3D.
 - There is no command-line build, test suite or linter: open the project in the Unity Editor and press Play. Unity generates the `.sln` / `.csproj` files; they are git-ignored.
 - Scenes:
   - `Assets/Scenes/SampleScene.unity` is the only scene in the build settings, but it is still the empty 2D template (a camera and a 2D light). **No scene in the repo contains `MyRobotController`, `GrabLogic`, `ThirdPersonCamera` or `VictoryManager`**, so the player-controlled game has to be wired up in a scene before it can be played.
