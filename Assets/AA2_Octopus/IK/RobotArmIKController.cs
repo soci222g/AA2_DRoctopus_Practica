@@ -4,7 +4,7 @@ using UnityEngine.Events;
 
 public class RobotArmIKController : MonoBehaviour
 {
-    public enum SmoothingMode { MaxAngularSpeed, Slerp }
+    public enum SmoothingMode { MaxAngularSpeed, Slerp, Spring }
 
     public List<Transform> _joints;
 
@@ -18,6 +18,10 @@ public class RobotArmIKController : MonoBehaviour
     public Transform target;
     public Transform armBase;
     public bool rotateJointTransforms = true;
+    public bool drawBones = true;
+
+    // con un modelo animado la IK tiene que escribir despues del Animator
+    public bool runInLateUpdate = false;
 
     public float learningRate = 0.01f;
     public int iterationsPerFrame = 50;
@@ -28,6 +32,11 @@ public class RobotArmIKController : MonoBehaviour
     public SmoothingMode smoothing = SmoothingMode.MaxAngularSpeed;
     public float speedDegrees = 90f;
     public float slerpSpeed = 5f;
+    public float springFrequency = 12f;
+
+    public float idleSwayDegrees = 0f;
+    public float idleSwaySpeed = 1f;
+    public float idleSwayPhase = 0f;
 
     public float releaseFactor = 1.5f;
     public UnityEvent onTargetReached = new UnityEvent();
@@ -42,6 +51,7 @@ public class RobotArmIKController : MonoBehaviour
     private List<float> restAngles = new List<float>();
     private List<float> targetAngles = new List<float>();
     private List<float> currentAngles = new List<float>();
+    private List<float> angularSpeeds = new List<float>();
     private List<float> backupAngles = new List<float>();
     private List<float> gradient = new List<float>();
     private List<MyVector3> positions = new List<MyVector3>();
@@ -59,14 +69,32 @@ public class RobotArmIKController : MonoBehaviour
         if (_joints == null || _joints.Count < 2) return;
         if (armBase != null && _joints.Contains(armBase)) armBase = null;
 
-        CreateLinks(bones, _joints);
-        InitializeLineRenderer(bones, _joints);
+        if (drawBones)
+        {
+            CreateLinks(bones, _joints);
+            InitializeLineRenderer(bones, _joints);
+        }
+        else
+        {
+            bones.Clear();
+        }
+
         InitializeJoints();
         ApplyChain();
         UpdateVisualLinks(bones, _joints);
     }
 
     void Update()
+    {
+        if (!runInLateUpdate) Step();
+    }
+
+    void LateUpdate()
+    {
+        if (runInLateUpdate) Step();
+    }
+
+    void Step()
     {
         if (!initialized) return;
 
@@ -114,6 +142,7 @@ public class RobotArmIKController : MonoBehaviour
             restAngles.Add(rest);
             targetAngles.Add(rest);
             currentAngles.Add(rest);
+            angularSpeeds.Add(0f);
             backupAngles.Add(rest);
             gradient.Add(0f);
         }
@@ -162,7 +191,7 @@ public class RobotArmIKController : MonoBehaviour
     {
         if (!HasTarget())
         {
-            for (int i = 0; i < targetAngles.Count; i++) targetAngles[i] = restAngles[i];
+            for (int i = 0; i < targetAngles.Count; i++) targetAngles[i] = IdleAngle(i);
             return;
         }
 
@@ -198,6 +227,15 @@ public class RobotArmIKController : MonoBehaviour
                 cost = newCost;
             }
         }
+    }
+
+    // reposo con un balanceo suave: cada articulacion va desfasada de la anterior
+    float IdleAngle(int i)
+    {
+        if (idleSwayDegrees == 0f) return restAngles[i];
+
+        float wave = MyMath.Sin(Time.time * idleSwaySpeed + idleSwayPhase + i * 0.9f);
+        return hinges[i].AngleConstraint(restAngles[i] + wave * idleSwayDegrees * DegToRad);
     }
 
     float Cost(List<float> angles, MyVector3 goal)
@@ -260,6 +298,10 @@ public class RobotArmIKController : MonoBehaviour
             {
                 currentAngles[i] = SlerpAngle(localAxes[i], currentAngles[i], targetAngles[i], t);
             }
+            else if (smoothing == SmoothingMode.Spring)
+            {
+                SpringAngle(i);
+            }
             else
             {
                 float diff = targetAngles[i] - currentAngles[i];
@@ -270,6 +312,26 @@ public class RobotArmIKController : MonoBehaviour
             }
 
             currentAngles[i] = hinges[i].AngleConstraint(currentAngles[i]);
+        }
+    }
+
+    // muelle con amortiguamiento critico: acelera y frena sin pasarse del angulo
+    void SpringAngle(int i)
+    {
+        // pasos cortos para que el muelle sea estable aunque bajen los FPS
+        float remaining = MyMath.Min(Time.deltaTime, 0.1f);
+        float maxSpeed = speedDegrees * DegToRad;
+
+        while (remaining > 0f)
+        {
+            float dt = MyMath.Min(remaining, 0.01f);
+            remaining -= 0.01f;
+
+            float acceleration = springFrequency * springFrequency * (targetAngles[i] - currentAngles[i])
+                               - 2f * springFrequency * angularSpeeds[i];
+
+            angularSpeeds[i] = MyMath.Clamp(angularSpeeds[i] + acceleration * dt, -maxSpeed, maxSpeed);
+            currentAngles[i] += angularSpeeds[i] * dt;
         }
     }
 
